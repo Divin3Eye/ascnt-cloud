@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { DESIGNS, EARBUD, inr, isPhone, PRICES, productHref, SERIES, type Design, type Option } from '@/lib/catalog';
 import PhoneNote from '@/components/PhoneNote';
+import ForPhone from '@/components/ForPhone';
 
 export const metadata: Metadata = {
   title: 'Shop Drop 01',
@@ -14,9 +15,9 @@ type Sort = 'featured' | 'low' | 'high';
 interface Item { key: string; type: Exclude<Type, 'all'>; design?: Design; name: string; sub: string; href: string; price: number; was?: number; tint: string; series?: string }
 
 const ALL_ITEMS: Item[] = [
-  ...DESIGNS.filter((d) => d.kcImg).map<Item>((d) => ({ key: d.slug + '-set', type: 'set', design: d, name: d.name + ' Set', sub: `${d.series} · Case + keychain`, href: productHref(d.slug, 'set'), price: PRICES.set, was: PRICES.setCompareAt, tint: d.tint, series: d.series })),
-  ...DESIGNS.map<Item>((d) => ({ key: d.slug + '-case', type: 'case', design: d, name: d.name, sub: `${d.series} · Glass case`, href: productHref(d.slug), price: PRICES.case, tint: d.tint, series: d.series })),
-  ...DESIGNS.filter((d) => d.kcImg).map<Item>((d) => ({ key: d.slug + '-kc', type: 'keychain', design: d, name: d.name, sub: `${d.series} · Keychain`, href: productHref(d.slug, 'keychain'), price: PRICES.keychain, tint: d.tint, series: d.series })),
+  ...DESIGNS.filter((d) => d.kcImg).map<Item>((d) => ({ key: d.slug + '-set', type: 'set', design: d, name: d.name + ' Set', sub: 'Case + keychain', href: productHref(d.slug, 'set'), price: PRICES.set, was: PRICES.setCompareAt, tint: d.tint, series: d.series })),
+  ...DESIGNS.map<Item>((d) => ({ key: d.slug + '-case', type: 'case', design: d, name: d.name, sub: 'Glass case', href: productHref(d.slug), price: PRICES.case, tint: d.tint, series: d.series })),
+  ...DESIGNS.filter((d) => d.kcImg).map<Item>((d) => ({ key: d.slug + '-kc', type: 'keychain', design: d, name: d.name, sub: 'Keychain · fits any phone', href: productHref(d.slug, 'keychain'), price: PRICES.keychain, tint: d.tint, series: d.series })),
   { key: 'earbud', type: 'earbud', name: EARBUD.name, sub: 'Coming soon', href: `/shop/${EARBUD.slug}`, price: EARBUD.price, tint: EARBUD.tint },
 ];
 
@@ -77,7 +78,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
 
       {items.length ? (
         <div className="grid">
-          {items.map((it) => <Card key={it.key} it={it} phone={phone} />)}
+          {items.map((it, i) => <Card key={it.key} it={it} phone={phone} lazy={i > 3} />)}
         </div>
       ) : (
         <p className="empty-state">Nothing in this mix yet. <Link href="/shop">See everything</Link>.</p>
@@ -86,25 +87,26 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   );
 }
 
-function Card({ it, phone }: { it: Item; phone: string | null }) {
+function Card({ it, phone, lazy }: { it: Item; phone: string | null; lazy: boolean }) {
+  const loading = lazy ? 'lazy' : undefined;
   const d = it.design;
   const link = phone && it.type !== 'keychain' && it.type !== 'earbud' ? `${it.href}${it.href.includes('?') ? '&' : '?'}phone=${encodeURIComponent(phone)}` : it.href;
   return (
     <Link href={link} className="card">
       <div className={`card-art${it.type === 'set' ? ' is-set' : ''}`} style={{ ['--c' as string]: it.tint }}>
         {/* eslint-disable @next/next/no-img-element */}
-        {it.type === 'earbud' && <img src={EARBUD.img} alt={`${it.name}, render`} style={{ height: 'auto', width: '62%' }} />}
-        {it.type === 'keychain' && d && <img className="kc-only" src={d.kcImg!} alt={`${d.name} keychain, render`} />}
-        {(it.type === 'case' || it.type === 'set') && d && <img src={d.caseImg} alt={`${d.name} case, render`} />}
-        {it.type === 'set' && d && <img className="kc-over" src={d.kcImg!} alt="" />}
+        {it.type === 'earbud' && <img src={EARBUD.img} loading={loading} alt={`${it.name}, render`} style={{ height: 'auto', width: '62%' }} />}
+        {it.type === 'keychain' && d && <img className="kc-only" src={d.kcImg!} loading={loading} alt={`${d.name} keychain, render`} />}
+        {(it.type === 'case' || it.type === 'set') && d && <img src={d.caseImg} loading={loading} alt={`${d.name} case, render`} />}
+        {it.type === 'set' && d && <img className="kc-over" src={d.kcImg!} loading={loading} alt="" />}
         {/* eslint-enable @next/next/no-img-element */}
-        {it.type === 'set' && <span className="card-tag lime">Set · save ₹49</span>}
+        {it.type === 'set' && <span className="card-tag lime">Save ₹49</span>}
         {it.type === 'earbud' && <span className="card-tag">Soon</span>}
       </div>
       <div className="card-body">
         <div>
           <p className="card-name">{it.name}</p>
-          <p className="card-sub">{it.sub}</p>
+          <p className="card-sub">{it.sub}{(it.type === 'case' || it.type === 'set') && <ForPhone />}</p>
         </div>
         <p className="card-price">{inr(it.price)}{it.was && <s>{inr(it.was)}</s>}</p>
       </div>

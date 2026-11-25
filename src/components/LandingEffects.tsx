@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect } from 'react';
-import { ALL_PHONES, DESIGNS, isPhone, productHref } from '@/lib/catalog';
+import { DESIGNS, productHref } from '@/lib/catalog';
 import { cart, savedPhone } from '@/lib/cart';
-import { navigate, openCart, openFinder, toast } from '@/lib/ui';
+import { added, pickPhone, toast } from '@/lib/ui';
 
 /**
- * Brings the server-rendered landing page to life: reveals, the hero light, phone search,
- * the studio (cover picker + swinging charm), how-it-works steps, the 3D drop ring and the
- * finder demo. Everything is torn down again when the page unmounts.
+ * Brings the server-rendered landing page to life: the hero light (one short sweep, content is
+ * visible from the first frame), the phone buttons, the studio (cover picker + swinging charm)
+ * and the 3D drop ring. Nothing is hidden waiting for a scroll. Everything is torn down on unmount.
  */
 export default function LandingEffects() {
   useEffect(() => init(), []);
@@ -39,21 +39,13 @@ function init() {
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   /* ---------- small helpers wired to the app ---------- */
-  $$('[data-open-finder]').forEach((b) => on(b, 'click', (e: Event) => { e.preventDefault(); openFinder(); }));
-  $$('[data-toast]').forEach((b) => on(b, 'click', () => toast(b.dataset.toast || '')));
-
-  /* ---------- Split headlines + reveal on view ---------- */
-  $$('[data-split]').forEach((el) => {
-    if (el.dataset.ready) return;
-    const text = el.textContent?.trim() ?? '';
-    el.setAttribute('aria-label', text);
-    el.innerHTML = text.split(/\s+/).map((w, i) => `<span class="w" aria-hidden="true"><span style="--i:${i}">${w}</span></span>`).join(' ');
-    el.dataset.ready = '1';
-  });
-  const revealIO = observe((entries) => entries.forEach((e) => {
-    if (e.isIntersecting) { e.target.classList.add('in'); revealIO.unobserve(e.target); }
-  }), { threshold: 0.18, rootMargin: '0px 0px -6% 0px' }, ...$$('[data-reveal], [data-split]'));
-  raf(() => $$('.hero [data-reveal], .hero [data-split]').forEach((el) => el.classList.add('in')));
+  $$('[data-pick-phone]').forEach((b) => on(b, 'click', (e: Event) => { e.preventDefault(); pickPhone(); }));
+  const phoneLabels = () => {
+    const p = savedPhone.get();
+    $$('[data-phone-label]').forEach((el) => { el.textContent = p ? `For ${p} · change` : 'Pick your phone'; });
+  };
+  phoneLabels();
+  const unPhone = savedPhone.subscribe(phoneLabels);
 
   /* ---------- Sunlight shafts ---------- */
   const shafts = $('#shafts');
@@ -69,9 +61,9 @@ function init() {
 
   /* ---------- Hero: lights-on sweep + parallax ---------- */
   const hero = $('.hero');
-  const silLit = $('#silLit');
-  if (hero && silLit) {
-    let tx = 0, ty = 0, cx = 0, cy = 0, heroVisible = true, tStart: number | null = null;
+  if (hero) {
+    // the lights-on sweep is a 0.6 s CSS animation (.sil-lit), so it starts on first paint; this only adds parallax
+    let tx = 0, ty = 0, cx = 0, cy = 0, heroVisible = true;
     if (finePointer && !reduce) {
       on(hero, 'pointermove', (e: PointerEvent) => {
         const r = hero.getBoundingClientRect();
@@ -80,100 +72,14 @@ function init() {
       on(hero, 'pointerleave', () => { tx = 0; ty = 0; });
     }
     observe(([e]) => { heroVisible = e.isIntersecting; }, { threshold: 0 }, hero);
-    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-    const tick = (now: number) => {
-      if (tStart === null) tStart = now;
-      const k = clamp((now - tStart - 1100) / 2000, 0, 1);
-      silLit.style.setProperty('--torch', (ease(k) * 2400).toFixed(1) + 'px');
+    const tick = () => {
       if (heroVisible) {
         cx += (tx - cx) * 0.08; cy += (ty - cy) * 0.08;
         hero.style.setProperty('--px', cx.toFixed(4)); hero.style.setProperty('--py', cy.toFixed(4));
       }
       raf(tick);
     };
-    if (!reduce) raf(tick); else silLit.style.setProperty('--torch', '2400px');
-  }
-
-  /* ---------- Hero: case / set toggle ---------- */
-  const seg = $('.seg');
-  const chips = $('#heroChips');
-  if (seg && chips) {
-    const CHIPS: Record<string, [string, string][]> = {
-      case: [['Glass case', '₹449'], ['On delivery', '₹499'], ['Shipping', 'Free']],
-      set: [['Case + keychain', '₹599'], ['You save', '₹49'], ['Shipping', 'Free']],
-    };
-    $$<HTMLButtonElement>('button', seg).forEach((b) => on(b, 'click', () => {
-      const mode = b.dataset.mode!;
-      if ((seg.dataset.mode || 'case') === mode) return;
-      seg.dataset.mode = mode;
-      $$('button', seg).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-      chips.classList.add('swap');
-      later(() => {
-        chips.innerHTML = CHIPS[mode].map(([k, v]) => `<span class="chip"><b>${k}</b> ${v}</span>`).join('');
-        raf(() => chips.classList.remove('swap'));
-      }, 260);
-    }));
-  }
-
-  /* ---------- Hero: phone search ---------- */
-  const input = $<HTMLInputElement>('#heroInput');
-  const list = $('#heroList');
-  const form = $<HTMLFormElement>('#heroSearch');
-  if (input && list && form) {
-    let active = -1;
-    let matches: { brand: string; name: string }[] = [];
-    let typingOn = !reduce;
-    const stopTyping = () => { typingOn = false; };
-    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '');
-    const match = (q: string) => (norm(q) ? ALL_PHONES.filter((p) => norm(p.brand + p.name).includes(norm(q))).slice(0, 6) : []);
-    const renderList = () => {
-      if (!input.value.trim()) { list.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); return; }
-      list.innerHTML = matches.length
-        ? matches.map((p, i) => `<li role="option" id="hl-${i}" aria-selected="${i === active}" data-i="${i}"><span>${p.name}</span><small>${p.brand.toUpperCase()}</small></li>`).join('')
-        : '<li class="none">No match yet. We make cases for iPhone, Galaxy and OnePlus.</li>';
-      list.classList.add('open');
-      input.setAttribute('aria-expanded', 'true');
-      if (active >= 0) input.setAttribute('aria-activedescendant', 'hl-' + active); else input.removeAttribute('aria-activedescendant');
-    };
-    const mode = () => (seg?.dataset.mode === 'set' ? 'set' : 'case');
-    const choose = (p: { name: string }) => {
-      input.value = p.name; list.classList.remove('open'); input.setAttribute('aria-expanded', 'false');
-      savedPhone.set(p.name);
-      navigate(`/shop?phone=${encodeURIComponent(p.name)}${mode() === 'set' ? '&type=set' : '&type=case'}`);
-    };
-    on(input, 'input', () => { stopTyping(); matches = match(input.value); active = matches.length ? 0 : -1; renderList(); });
-    on(input, 'keydown', (e: KeyboardEvent) => {
-      if (!list.classList.contains('open')) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % Math.max(matches.length, 1); renderList(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + matches.length) % Math.max(matches.length, 1); renderList(); }
-      if (e.key === 'Escape') list.classList.remove('open');
-    });
-    on(list, 'pointerdown', (e: PointerEvent) => {
-      const li = (e.target as El).closest<El>('li[data-i]');
-      if (li) { e.preventDefault(); choose(matches[+li.dataset.i!]); }
-    });
-    on(input, 'blur', () => later(() => list.classList.remove('open'), 120));
-    on(input, 'focus', () => { stopTyping(); input.placeholder = 'Search your phone model…'; });
-    on(form, 'submit', (e: Event) => {
-      e.preventDefault();
-      if (active >= 0 && matches[active]) return choose(matches[active]);
-      const m = match(input.value);
-      if (m.length) return choose(m[0]);
-      openFinder(input.value);
-    });
-    const samples = ['iPhone 15 Pro', 'Galaxy S24 Ultra', 'OnePlus 12', 'iPhone 13', 'Nord CE 4'];
-    const typeLoop = (si = 0, ci = 0, del = false) => {
-      if (!typingOn) return;
-      const word = samples[si];
-      input.placeholder = 'Search ' + word.slice(0, ci);
-      let next: [number, number, boolean], wait: number;
-      if (!del && ci < word.length) { next = [si, ci + 1, false]; wait = 70 + Math.random() * 60; }
-      else if (!del) { next = [si, ci, true]; wait = 1500; }
-      else if (ci > 0) { next = [si, ci - 1, true]; wait = 32; }
-      else { next = [(si + 1) % samples.length, 0, false]; wait = 300; }
-      later(() => typeLoop(...next), wait);
-    };
-    typeLoop();
+    if (finePointer && !reduce) raf(tick);
   }
 
   /* ---------- Studio: pick a cover, hang its charm, swing it ---------- */
@@ -263,18 +169,13 @@ function init() {
       showCharm(charmOn);
       renderTotal();
     });
-    on(addBtn, 'click', () => {
+    on(addBtn, 'click', async () => {
       const d = DESIGNS[cur];
       const option = isSet() ? 'set' : 'case';
-      const phone = savedPhone.get();
-      if (isPhone(phone)) {
-        cart.add({ slug: d.slug, option, phone });
-        toast(`Added ${d.name} ${option === 'set' ? 'set' : 'case'} for ${phone}`);
-        openCart();
-      } else {
-        toast('Pick your phone model, then add it to your bag');
-        navigate(productHref(d.slug, option));
-      }
+      const phone = savedPhone.get() ?? (await pickPhone());
+      if (!phone) return;
+      cart.add({ slug: d.slug, option, phone });
+      added(`${d.name} ${option} for ${phone}`);
     });
 
     let lastX: number | null = null;
@@ -324,46 +225,6 @@ function init() {
     };
     raf(tick);
     renderTotal();
-  }
-
-  /* ---------- Card tilt ---------- */
-  if (finePointer && !reduce) {
-    $$('[data-tilt]').forEach((card) => {
-      const imgs = $$('.pcard-art img', card);
-      on(card, 'pointermove', (e: PointerEvent) => {
-        const r = card.getBoundingClientRect();
-        imgs.forEach((im) => im.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 18).toFixed(1) + 'deg'));
-      });
-      on(card, 'pointerleave', () => imgs.forEach((im) => im.style.setProperty('--ry', '0deg')));
-    });
-  }
-
-  /* ---------- How it works: auto-advancing steps ---------- */
-  const stepBtns = $$('.step');
-  const views = $$('.view');
-  const howBody = $('#how .how-body');
-  if (stepBtns.length && howBody) {
-    $$('.model-grid span').forEach((s, i) => s.style.setProperty('--i', String(i)));
-    const STEP_MS = 5200;
-    let stepI = 0, howVisible = false, stepTimer: ReturnType<typeof setTimeout> | undefined;
-    const setStep = (i: number, user = false) => {
-      stepI = i;
-      stepBtns.forEach((b, j) => { b.classList.toggle('is-on', j === i); b.classList.remove('run'); b.style.setProperty('--dur', STEP_MS + 'ms'); });
-      views.forEach((v, j) => v.classList.toggle('is-on', j === i));
-      if (stepTimer) clearTimeout(stepTimer);
-      if (reduce || !howVisible) return;
-      void stepBtns[i].offsetWidth;
-      stepBtns[i].classList.add('run');
-      if (user) stepBtns[i].style.setProperty('--dur', STEP_MS + 2500 + 'ms');
-      stepTimer = later(() => setStep((i + 1) % stepBtns.length), user ? STEP_MS + 2500 : STEP_MS);
-    };
-    stepBtns.forEach((b, i) => on(b, 'click', () => setStep(i, true)));
-    observe(([e]) => {
-      const was = howVisible;
-      howVisible = e.isIntersecting;
-      if (howVisible && !was) setStep(stepI);
-      if (!howVisible) { if (stepTimer) clearTimeout(stepTimer); stepBtns.forEach((b) => b.classList.remove('run')); }
-    }, { threshold: 0.35 }, howBody);
   }
 
   /* ---------- Spin the drop: 3D ring ---------- */
@@ -425,47 +286,6 @@ function init() {
     autoLoop();
   }
 
-  /* ---------- Finder demo (typing palette) ---------- */
-  const pdType = $('#pdType');
-  const pdList = $('#pdList');
-  const demo = $('#paletteDemo');
-  if (pdType && pdList && demo) {
-    const A = '/assets/';
-    const script = [
-      { q: 'galaxy s24', res: [['Galaxy S24', 'Samsung', 'case-chrome-star-v3.svg'], ['Galaxy S24 Ultra', 'Samsung', 'case-katana-v3.svg']] },
-      { q: 'iphone 15 pro', res: [['iPhone 15 Pro', 'Apple', 'case-moon-cat-v3.svg'], ['iPhone 15 Pro Max', 'Apple', 'case-sakura-v3.svg']] },
-      { q: 'nord ce', res: [['OnePlus Nord CE 3', 'OnePlus', 'case-logged-off-v3.svg'], ['OnePlus Nord CE 4', 'OnePlus', 'case-pixel-heart-v3.svg']] },
-    ];
-    let demoOn = false, run = 0;
-    const wait = (ms: number) => new Promise<void>((r) => later(r, ms));
-    const runDemo = async (myRun: number) => {
-      let k = 0;
-      while (alive && demoOn && myRun === run) {
-        const s = script[k % script.length];
-        pdList.innerHTML = ''; pdType.textContent = '';
-        for (let i = 1; i <= s.q.length; i++) {
-          if (!alive || !demoOn || myRun !== run) return;
-          pdType.textContent = s.q.slice(0, i);
-          await wait(75 + Math.random() * 70);
-        }
-        await wait(220);
-        pdList.innerHTML = s.res.map(([n, b, img]) => `<li><span class="thumb"><img src="${A + img}" alt=""></span><span><b>${n}</b><small>${b} · ${DESIGNS.length} designs · from ₹449</small></span><span class="go">Open</span></li>`).join('')
-          + `<li><span class="thumb"><img src="${A}kc-moon-cat-v3.svg" alt=""></span><span><b>Keychains</b><small>Fit every phone · ₹199</small></span><span class="go">Open</span></li>`;
-        const lis = $$('li', pdList);
-        for (const li of lis) { await wait(70); li.classList.add('in'); }
-        await wait(600); lis[0].classList.add('hl');
-        await wait(900); lis[0].classList.remove('hl'); lis[1].classList.add('hl');
-        await wait(1400);
-        k++;
-      }
-    };
-    if (reduce) pdType.textContent = 'galaxy s24';
-    else observe(([e]) => {
-      if (e.isIntersecting && !demoOn) { demoOn = true; run++; runDemo(run); }
-      if (!e.isIntersecting) demoOn = false;
-    }, { threshold: 0.3 }, demo);
-  }
-
   /* ---------- FAQ ---------- */
   $$('.qa > button').forEach((b) => on(b, 'click', () => {
     const qa = b.parentElement!;
@@ -481,19 +301,9 @@ function init() {
     (e.target as HTMLFormElement).reset();
   });
 
-  /* ---------- Magnetic primary buttons ---------- */
-  if (finePointer && !reduce) {
-    $$('.btn-lime, .search-go').forEach((b) => {
-      on(b, 'pointermove', (e: PointerEvent) => {
-        const r = b.getBoundingClientRect();
-        b.style.transform = `translate(${((e.clientX - r.left - r.width / 2) * 0.18).toFixed(1)}px, ${((e.clientY - r.top - r.height / 2) * 0.25).toFixed(1)}px)`;
-      });
-      on(b, 'pointerleave', () => { b.style.transform = ''; });
-    });
-  }
-
   return () => {
     alive = false;
+    unPhone();
     ac.abort();
     timers.forEach(clearTimeout);
     observers.forEach((o) => o.disconnect());

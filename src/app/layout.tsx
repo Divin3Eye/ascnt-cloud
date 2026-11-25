@@ -3,7 +3,7 @@ import { Geist, Geist_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import CartDrawer from '@/components/CartDrawer';
-import Finder from '@/components/Finder';
+import PhoneSheet from '@/components/PhoneSheet';
 import Toast from '@/components/Toast';
 import ScrollTop from '@/components/ScrollTop';
 import './globals.css';
@@ -46,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main id="main">{children}</main>
         <Footer />
         <CartDrawer />
-        <Finder />
+        <PhoneSheet />
         <Toast />
         <ScrollTop />
       </body>

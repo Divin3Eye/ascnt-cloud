@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { designBySlug, PRICES, priceOf, type Option } from './catalog';
+import { designBySlug, isPhone, PRICES, priceOf, type Option } from './catalog';
 
 export interface CartItem {
   slug: string;
@@ -82,8 +82,27 @@ export const totals = (list: CartItem[]) => {
   return { pieces, online, cod, setSavings };
 };
 
-// the phone model a shopper picked last, so product pages can preselect it
-export const savedPhone = {
-  get: (): string | null => { try { return localStorage.getItem(PHONE_KEY); } catch { return null; } },
-  set: (name: string) => { try { localStorage.setItem(PHONE_KEY, name); } catch { /* ignore */ } },
+// the phone model a shopper picked last: chosen once, then used everywhere (header chip, cards, product pages)
+const phoneListeners = new Set<() => void>();
+const readPhone = (): string | null => {
+  try { const v = localStorage.getItem(PHONE_KEY); return isPhone(v) ? v : null; } catch { return null; }
 };
+export const savedPhone = {
+  get: readPhone,
+  set: (name: string) => {
+    if (!isPhone(name)) return;
+    try { localStorage.setItem(PHONE_KEY, name); } catch { /* ignore */ }
+    phoneListeners.forEach((l) => l());
+  },
+  subscribe: (l: () => void) => {
+    phoneListeners.add(l);
+    const onStorage = (e: StorageEvent) => { if (e.key === PHONE_KEY) l(); };
+    window.addEventListener('storage', onStorage);
+    return () => { phoneListeners.delete(l); window.removeEventListener('storage', onStorage); };
+  },
+};
+
+/** The saved phone model (null until the shopper picks one). */
+export function usePhone() {
+  return useSyncExternalStore(savedPhone.subscribe, readPhone, () => null);
+}

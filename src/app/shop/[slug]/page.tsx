@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { DESIGNS, EARBUD, designBySlug, inr, PRICES, productHref } from '@/lib/catalog';
 import ProductView from '@/components/ProductView';
+import ForPhone from '@/components/ForPhone';
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'https://ascnt.in';
 
@@ -50,7 +51,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   return (
     <div className="wrap">
-      <nav className="crumbs" aria-label="Breadcrumb" style={{ paddingTop: 28 }}>
+      <nav className="crumbs" aria-label="Breadcrumb">
         <Link href="/shop">Drop 01</Link><span>/</span><Link href={`/shop?series=${encodeURIComponent(d.series)}`}>{d.series}</Link><span>/</span><span>{d.name}</span>
       </nav>
       <Suspense>
@@ -65,11 +66,11 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               <Link key={m.slug} href={productHref(m.slug)} className="card">
                 <div className="card-art" style={{ ['--c' as string]: m.tint }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={m.caseImg} alt={`${m.name} case, render`} />
+                  <img src={m.caseImg} loading="lazy" alt={`${m.name} case, render`} />
                   {m.kcImg && <span className="card-tag lime">Set available</span>}
                 </div>
                 <div className="card-body">
-                  <div><p className="card-name">{m.name}</p><p className="card-sub">{m.series} · Glass case</p></div>
+                  <div><p className="card-name">{m.name}</p><p className="card-sub">Glass case<ForPhone /></p></div>
                   <p className="card-price">{inr(PRICES.case)}</p>
                 </div>
               </Link>
@@ -91,7 +92,7 @@ function EarbudPage() {
       <div className="pdp">
         <div className="viewer" style={{ ['--c' as string]: EARBUD.tint }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={EARBUD.img} alt={`${EARBUD.name}, render`} style={{ width: '58%', height: 'auto' }} />
+          <img src={EARBUD.img} loading="lazy" alt={`${EARBUD.name}, render`} style={{ width: '58%', height: 'auto' }} />
           <span className="viewer-note">Render · design not final</span>
         </div>
         <div className="buy">
