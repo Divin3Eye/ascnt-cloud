@@ -1,13 +1,17 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { brandOf, codPriceOf, designBySlug, inr, isPhone, needsPhone, OPTION_LABEL, optionsFor, PHONES, PRICES, priceOf, type Option } from '@/lib/catalog';
-import { cart, savedPhone } from '@/lib/cart';
-import { openCart, toast } from '@/lib/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { brandOf, codPriceOf, designBySlug, inr, isPhone, needsPhone, optionsFor, PHONES, PRICES, priceOf, type Option } from '@/lib/catalog';
+import { cart, savedPhone, usePhone } from '@/lib/cart';
+import { added, pickPhone } from '@/lib/ui';
 
-type View = 'front' | 'angle' | 'set' | 'detail' | 'charm' | 'photo';
-const VIEW_LABEL: Record<View, string> = { front: 'Front', angle: 'Angle', set: 'Set', detail: 'Detail', charm: 'Keychain', photo: 'In hand' };
+// only views that actually differ: the case, the set, the keychain, and a slot for a real in-hand photo
+type View = 'front' | 'set' | 'charm' | 'photo';
+const VIEW_LABEL: Record<View, string> = { front: 'Case', set: 'Set', charm: 'Keychain', photo: 'In hand' };
+const OPT_NAME: Record<Option, string> = { case: 'Case', keychain: 'Keychain', set: 'Set' };
+const BRANDS = Object.keys(PHONES);
+const SHORT: Record<string, string> = { 'Apple iPhone': 'iPhone', 'Samsung Galaxy': 'Samsung', OnePlus: 'OnePlus' };
 
 export default function ProductView({ slug }: { slug: string }) {
   const d = designBySlug(slug)!;
@@ -15,146 +19,135 @@ export default function ProductView({ slug }: { slug: string }) {
   const opts = optionsFor(d);
   const qOpt = sp.get('option') as Option | null;
   const [option, setOption] = useState<Option>(qOpt && opts.includes(qOpt) ? qOpt : 'case');
-  const [phone, setPhone] = useState('');
-  const [brand, setBrand] = useState(Object.keys(PHONES)[0]);
-  const [qty, setQty] = useState(1);
-  const [err, setErr] = useState('');
-  const views = useMemo<View[]>(() => (d.kcImg ? ['front', 'angle', 'set', 'detail', 'charm', 'photo'] : ['front', 'angle', 'detail', 'photo']), [d.kcImg]);
+  const phone = usePhone();
+  const [brand, setBrand] = useState(BRANDS[0]);
+  const views = useMemo<View[]>(() => (d.kcImg ? ['front', 'set', 'charm', 'photo'] : ['front', 'photo']), [d.kcImg]);
   const [view, setView] = useState<View>(option === 'keychain' ? 'charm' : option === 'set' ? 'set' : 'front');
-  const addRef = useRef<HTMLButtonElement>(null);
-  const [sticky, setSticky] = useState(false);
 
-  // preselect the phone from the URL, or the one picked earlier anywhere on the site
+  // a phone in the URL (from the shop page) becomes the saved phone; the brand follows the saved phone
   useEffect(() => {
     const p = sp.get('phone');
-    const pick = isPhone(p) ? p : savedPhone.get();
-    if (isPhone(pick)) { setPhone(pick); setBrand(brandOf(pick)); }
+    if (isPhone(p)) savedPhone.set(p);
   }, [sp]);
+  useEffect(() => { if (phone) setBrand(brandOf(phone)); }, [phone]);
 
+  // the pinned bar is always on screen on phones: keep the toast above it
   useEffect(() => {
-    const el = addRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([e]) => setSticky(!e.isIntersecting && e.boundingClientRect.top < 0), { threshold: 0 });
-    io.observe(el);
-    return () => io.disconnect();
+    const root = document.documentElement;
+    const mq = window.matchMedia('(max-width: 820px)');
+    const set = () => root.style.setProperty('--pin-h', mq.matches ? '76px' : '0px');
+    set();
+    mq.addEventListener('change', set);
+    return () => { mq.removeEventListener('change', set); root.style.removeProperty('--pin-h'); };
   }, []);
 
   const choose = (o: Option) => {
-    setOption(o); setErr('');
+    setOption(o);
     setView(o === 'keychain' ? 'charm' : o === 'set' ? 'set' : 'front');
     const url = new URL(window.location.href);
     if (o === 'case') url.searchParams.delete('option'); else url.searchParams.set('option', o);
     window.history.replaceState(null, '', url);
   };
 
-  const add = () => {
-    if (needsPhone(option) && !isPhone(phone)) { setErr('Pick your phone model so we print the right case.'); return; }
-    cart.add({ slug: d.slug, option, phone: needsPhone(option) ? phone : undefined }, qty);
-    if (needsPhone(option)) savedPhone.set(phone);
-    toast(`Added ${d.name} ${OPTION_LABEL[option].toLowerCase()}${needsPhone(option) ? ` for ${phone}` : ''}`);
-    openCart();
+  const price = priceOf(option);
+  // the brand menu can be moved off the saved phone; until a model is picked again, Add asks instead of guessing
+  const chosen = phone && brandOf(phone) === brand ? phone : null;
+  const add = async () => {
+    const need = needsPhone(option);
+    const p = need ? chosen ?? (await pickPhone()) : null;
+    if (need && !p) return;
+    cart.add({ slug: d.slug, option, phone: need ? p! : undefined });
+    added(`${d.name} ${OPT_NAME[option].toLowerCase()}${need ? ` for ${p}` : ''}`);
   };
 
-  const price = priceOf(option) * qty;
+  const forWhat = needsPhone(option) ? (chosen ? `for ${chosen}` : 'pick your phone') : 'fits any phone';
   return (
     <>
       <div className="pdp">
         <div className="gallery">
-          <div className="thumbs" role="group" aria-label="Views">
-            {views.map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} aria-label={VIEW_LABEL[v]} onClick={() => setView(v)} style={{ ['--c' as string]: d.tint }}>
-                {v === 'photo' ? <span className="ph">In hand</span> : (/* eslint-disable-next-line @next/next/no-img-element */ <img src={v === 'charm' ? d.kcImg! : d.caseImg} alt="" />)}
-              </button>
-            ))}
-          </div>
           <div className="viewer" style={{ ['--c' as string]: d.tint }}>
-            <div key={view} className="view-anim" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
+            <div key={view} className="view-anim">
               {/* eslint-disable @next/next/no-img-element */}
-              {view === 'front' && <img className="v-front" src={d.caseImg} alt={`${d.name} glass case, front, render`} />}
-              {view === 'angle' && <img className="v-angle" src={d.caseImg} alt={`${d.name} glass case, angled, render`} />}
-              {view === 'detail' && <img className="v-detail" src={d.caseImg} alt={`${d.name} glass case, close-up of the art, render`} />}
+              {view === 'front' && <img className="v-front" src={d.caseImg} alt={`${d.name} glass case, render`} />}
               {view === 'charm' && d.kcImg && <img className="v-charm" src={d.kcImg} alt={`${d.name} keychain, render`} />}
               {view === 'set' && d.kcImg && <><img className="v-set-case" src={d.caseImg} alt={`${d.name} set: case`} /><img className="v-set-kc" src={d.kcImg} alt={`${d.name} set: keychain`} /></>}
               {view === 'photo' && <div className="v-photo"><b>Real photos at launch</b><span>This spot is for a photo of the real piece in hand, once samples arrive.</span></div>}
               {/* eslint-enable @next/next/no-img-element */}
             </div>
-            <span className="viewer-note">Render · {VIEW_LABEL[view]}</span>
-          </div>
-        </div>
-
-        <div className="buy">
-          <div>
-            <p className="eyebrow">{d.series} · Drop 01</p>
-            <h1>{d.name}</h1>
-            <p className="by">Original art by ASCNT</p>
-          </div>
-          <p className="blurb">{d.blurb}</p>
-
-          <div className="price-block" aria-live="polite">
-            <span className="now">{inr(price)}</span>
-            {option === 'set' && <s>{inr(PRICES.setCompareAt * qty)}</s>}
-            <span className="cod">paid online · {inr(codPriceOf(option) * qty)} cash on delivery · free shipping</span>
-          </div>
-
-          <div>
-            <p className="field-label"><span>Choose</span>{option === 'set' && <span>You save ₹{(PRICES.setCompareAt - PRICES.set) * qty}</span>}</p>
-            <div className="opts" role="radiogroup" aria-label="What to buy">
-              {(['case', 'keychain', 'set'] as Option[]).map((o) => (
-                <button key={o} type="button" role="radio" className="opt-tile" aria-checked={option === o} disabled={!opts.includes(o)} onClick={() => choose(o)}>
-                  <b>{o === 'case' ? 'Case' : o === 'keychain' ? 'Keychain' : 'Set'}</b>
-                  <span>{inr(PRICES[o])}</span>
-                  {o === 'set' && opts.includes(o) && <small>Save ₹49</small>}
-                  {!opts.includes(o) && o !== 'case' && <small style={{ color: 'var(--text-3)' }}>Not for this design</small>}
+            <span className="viewer-note">Render</span>
+            <div className="thumbs" role="group" aria-label="Views">
+              {views.map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} aria-label={VIEW_LABEL[v]} onClick={() => setView(v)} style={{ ['--c' as string]: d.tint }}>
+                  {v === 'photo' ? <span className="ph">In hand</span> : (/* eslint-disable-next-line @next/next/no-img-element */ <img src={v === 'charm' ? d.kcImg! : d.caseImg} alt="" />)}
+                  {v === 'set' && (/* eslint-disable-next-line @next/next/no-img-element */ <img className="t-kc" src={d.kcImg!} alt="" />)}
                 </button>
               ))}
             </div>
           </div>
+        </div>
 
-          {needsPhone(option) && (
-            <div>
-              <p className="field-label"><span>Your phone</span></p>
-              <div className="brand-seg" role="group" aria-label="Phone brand">
-                {Object.keys(PHONES).map((b) => (
-                  <button key={b} type="button" aria-pressed={brand === b} onClick={() => { setBrand(b); if (brandOf(phone) !== b) setPhone(''); }}>{b.replace('Apple ', '').replace('Samsung ', '')}</button>
-                ))}
-              </div>
+        <div className="buy">
+          <div className="buy-top">
+            <p className="eyebrow">{d.series}</p>
+            <h1>{d.name}</h1>
+            <div className="price-block" aria-live="polite">
+              <span className="now">{inr(price)}</span>
+              {option === 'set' && <s>{inr(PRICES.setCompareAt)}</s>}
+              {option === 'set' && <span className="save">Save ₹{PRICES.setCompareAt - PRICES.set}</span>}
+            </div>
+            <p className="price-note">Incl. taxes · free shipping · COD available</p>
+          </div>
+
+          <div className="opts" role="radiogroup" aria-label="What to buy">
+            {(['case', 'set', 'keychain'] as Option[]).map((o) => (
+              <button key={o} type="button" role="radio" className="opt-tile" aria-checked={option === o} disabled={!opts.includes(o)} onClick={() => choose(o)}>
+                <b>{OPT_NAME[o]}</b>
+                <span>{opts.includes(o) ? inr(PRICES[o]) : 'Not for this design'}</span>
+              </button>
+            ))}
+          </div>
+
+          {needsPhone(option) ? (
+            <div className="model-row">
+              <span className="model-label" id="model-label">Phone</span>
+              <label className="sr-only" htmlFor="brand">Phone brand</label>
+              <select id="brand" className="select" value={brand} aria-describedby="model-label" onChange={(e) => setBrand(e.target.value)}>
+                {BRANDS.map((b) => <option key={b} value={b}>{SHORT[b]}</option>)}
+              </select>
               <label className="sr-only" htmlFor="model">Phone model</label>
-              <select id="model" className="select" value={phone} aria-invalid={!!err} onChange={(e) => { setPhone(e.target.value); setErr(''); }}>
-                <option value="">Select your {brand.replace('Apple ', '')} model</option>
+              <select id="model" className="select" value={chosen ?? ''} aria-describedby="model-label" onChange={(e) => savedPhone.set(e.target.value)}>
+                <option value="" disabled>Choose model</option>
                 {PHONES[brand].map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
-              {err && <p className="hint-err" role="alert">{err}</p>}
             </div>
+          ) : (
+            <p className="model-any">Keychains fit any phone, bag or set of keys.</p>
           )}
 
-          <div className="buy-row">
-            <div className="stepper" role="group" aria-label="Quantity">
-              <button type="button" aria-label="One less" onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1}>−</button>
-              <span aria-live="polite">{qty}</span>
-              <button type="button" aria-label="One more" onClick={() => setQty((q) => Math.min(10, q + 1))} disabled={qty >= 10}>+</button>
-            </div>
-            <button ref={addRef} type="button" className="btn btn-lime" onClick={add}>Add to bag · {inr(price)}</button>
+          <div className="buy-cta">
+            <button type="button" className="btn btn-lime add-btn" onClick={add}>Add to bag · {inr(price)}</button>
+            <ul className="promises">
+              <li><b>Delivery:</b> printed to order, usually leaves the printer in 2–3 working days and arrives 2–5 days after that. Free across India.</li>
+              <li><b>7-day replacement</b> if it arrives damaged or misprinted.</li>
+              <li><b>Pay how you like:</b> UPI, card or netbanking, or cash on delivery for {inr(codPriceOf(option))} ({inr(PRICES.codExtraPerPiece)} more).</li>
+            </ul>
           </div>
 
-          <div className="promises">
-            <p>Free shipping anywhere in India.</p>
-            <p>Printed to order for your exact model.</p>
-            <p>Arrives damaged or misprinted? We replace it within 7 days.</p>
-            <p>Pay online to save ₹50 a piece, or pay cash on delivery.</p>
-          </div>
+          <p className="blurb">{d.blurb}</p>
 
           <dl className="specs">
             {option !== 'keychain' && <><dt>Case</dt><dd>Toughened glass back, soft TPU edges, glossy fade-resistant print.</dd></>}
             {option !== 'case' && d.kcImg && <><dt>Keychain</dt><dd>Clear acrylic, printed on both sides, steel ring.</dd></>}
-            <dt>Art</dt><dd>Original, drawn in-house. No official characters or studio logos.</dd>
+            <dt>Art</dt><dd>Original, drawn in-house by ASCNT. No official characters or studio logos.</dd>
             <dt>Made</dt><dd>Printed to order in India.</dd>
           </dl>
         </div>
       </div>
 
-      <div className={`sticky-buy${sticky ? ' show' : ''}`} aria-hidden={!sticky}>
-        <p>{d.name}<small>{OPTION_LABEL[option]} · {inr(price)}</small></p>
-        <button type="button" className="btn btn-lime" tabIndex={sticky ? 0 : -1} onClick={() => { if (needsPhone(option) && !isPhone(phone)) { addRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setErr('Pick your phone model so we print the right case.'); } else add(); }}>Add to bag</button>
+      {/* pinned on phones, always visible */}
+      <div className="pin-buy">
+        <p><b>{inr(price)}</b><small>{OPT_NAME[option]} · {forWhat}</small></p>
+        <button type="button" className="btn btn-lime" onClick={add}>Add to bag</button>
       </div>
     </>
   );

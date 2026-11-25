@@ -1,6 +1,6 @@
 export const FAQ: { q: string; a: string }[] = [
   { q: 'What is a matched set?', a: 'A glass case and an acrylic keychain cut from the same art, shipped in one parcel. It’s ₹599 paid online or ₹649 on delivery. Bought separately they’d be ₹648.' },
-  { q: 'Which phones do you make cases for?', a: 'iPhone 11 through 16 Pro Max; Samsung Galaxy S23, S23 FE, S24, S24 Ultra, A35, A55 and M34; and OnePlus 11R, 12, 12R, Nord CE 3 and Nord CE 4. Press Ctrl K anywhere on the site to search.' },
+  { q: 'Which phones do you make cases for?', a: 'iPhone 11 through 16 Pro Max; Samsung Galaxy S23, S23 FE, S24, S24 Ultra, A35, A55 and M34; and OnePlus 11R, 12, 12R, Nord CE 3 and Nord CE 4. Pick yours once from the phone button at the top of any page.' },
   { q: 'Can I pay cash on delivery?', a: 'Yes. COD costs ₹50 more per piece, so a case is ₹449 online or ₹499 on delivery. Paying online with UPI, a card or netbanking keeps the lower price.' },
   { q: 'How much is shipping?', a: 'Free, on every order, anywhere in India.' },
   { q: 'Are these official anime characters?', a: 'No. Every design is original and drawn in-house: wind, ramen, neon alleys, moons. We never use named characters or studio logos.' },
